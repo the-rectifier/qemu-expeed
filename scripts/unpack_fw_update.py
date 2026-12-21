@@ -19,7 +19,16 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import known_hashes  # noqa: E402
 
-FIRMWARE_CS_PATH = "/opt/nikon-firmware-tools/Firmware.cs"  # fetched by the Dockerfile
+# fetched by setup.sh
+FIRMWARE_CS_PATH = os.environ.get(
+    "FIRMWARE_CS",
+    os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        "build",
+        "nikon-firmware-tools",
+        "Firmware.cs",
+    ),
+)
 DECODE_OFFSET = 0x20
 COMPONENTS = ("eg1850_mas_01700", "eg1850_sla_01700")  # the master and slave Expeed images
 
@@ -28,7 +37,7 @@ def load_tables():
     """Firmware.cs's three 256-entry XOR tables, as uint8 arrays."""
     if not os.path.exists(FIRMWARE_CS_PATH):
         raise SystemExit(
-            f"{FIRMWARE_CS_PATH} not found: it is fetched when the Docker image is built"
+            f"{FIRMWARE_CS_PATH} not found: run ./setup.sh to fetch it (or set FIRMWARE_CS)"
         )
     src = open(FIRMWARE_CS_PATH, encoding="utf-8", errors="replace").read()
 

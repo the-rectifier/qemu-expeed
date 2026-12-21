@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   build:
-    # Ubuntu release matches our Dockerfile to get the same Sphinx versions
+    # Ubuntu 24.04, for its packaged Sphinx versions
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7

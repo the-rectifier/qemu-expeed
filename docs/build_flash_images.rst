@@ -83,7 +83,7 @@ Approach B: camera ROM dump
 
 5. On your camera, press MENU and leave your camera in the menu screen.
 
-6. Outside the container, execute the flash dump binary onto the camera:
+6. Execute the flash dump binary onto the camera:
 
    .. code-block:: sh
 

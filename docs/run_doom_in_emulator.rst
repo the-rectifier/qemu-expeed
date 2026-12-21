@@ -1,7 +1,7 @@
 DOOM in the emulator
 ====================
 
-The following steps assume that you're **inside the container**
+The following steps assume that you've **activated the venv** (``source .venv/bin/activate``)
 and have a runnable emulator (see :doc:`run_emulator`).
 
 Steps:

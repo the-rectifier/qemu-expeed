@@ -1,6 +1,3 @@
-.bash_history
-.env
-
 # Non-redistributable files
 DOOM1.WAD
 Z6_2_0170.bin
@@ -8,6 +5,16 @@ Z6_2_0170.bin
 # Various output
 out/
 
+# Memory dumps (run_emulator.sh dump: OUTDIR/dumps/), several GB each
+dumps/
+
+# Local build: QEMU source and build, fetched tables, Python venv
+/build/
+.venv/
+
 # Python cache
 __pycache__/
 *.pyc
+
+# Shell history from the old container setup
+.bash_history

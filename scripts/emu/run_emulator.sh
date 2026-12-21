@@ -9,6 +9,12 @@
 # Usage:
 #
 #   FLASH=path scripts/emu/run_emulator.sh [gtk|vnc=:N|none] [OUTDIR] [drive_poweron.py args...]
+#   scripts/emu/run_emulator.sh dump [OUTDIR]
+#
+# dump: while an emulator started with gtk or vnc runs (after the boot has been handed over),
+# snapshot it with fossil_dumper.py: each Expeed runs its own T-Kernel in its own physical
+# address space, so one ELF core each, OUTDIR/dumps/<time>-mas.elf and <time>-sla.elf, with
+# the RAM and every vCPU's registers. The machine pauses once for both and then carries on.
 #
 # Set FLASH to the image the master Expeed should boot from.
 # One can create one by dumping a camera's full NOR (using programs/flash_dump, FLASHMAS.BIN)
@@ -23,6 +29,7 @@
 #   REC            whether to enable the movie recording hardware (default 0, needs CARD=1)
 #   VTIME          the icount shift (default 1 with the slave, 3 without)
 #   HANDOVER       duration in virtual seconds before the window's keys are handed over (default 12)
+#   FOSSIL_DUMPER  for dump: the fossil_dumper.py to use (default ~/dev/research/tools/fossil_dumper.py)
 
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -32,6 +39,24 @@ OUT="${2:-$ROOT/out/run_emulator}"
 shift $(( $# > 2 ? 2 : $# ))
 mkdir -p "$OUT"
 cd "$ROOT"
+
+# QMP for outside tools (dump below); drive_poweron.py keeps the gdbstub until the handover
+QMP_SOCK="$OUT/qmp.sock"
+
+if [ "$DISPLAY_ARG" = dump ]; then
+    FOSSIL="${FOSSIL_DUMPER:-$HOME/dev/research/tools/fossil_dumper.py}"
+    if ! { [ -S "$QMP_SOCK" ] && [ -f "$OUT/qemu.pid" ] && kill -0 "$(cat "$OUT/qemu.pid")" 2>/dev/null; }; then
+        echo "run_emulator.sh: no emulator running with its output in $OUT -- nothing to dump" >&2
+        exit 1
+    fi
+    if [ ! -f "$FOSSIL" ]; then
+        echo "run_emulator.sh: fossil_dumper not found at $FOSSIL (set FOSSIL_DUMPER=<path>)" >&2
+        exit 1
+    fi
+    mkdir -p "$OUT/dumps"
+    exec python3 "$HERE/dump_clusters.py" --qmp "$QMP_SOCK" --fossil "$FOSSIL" \
+        -o "$OUT/dumps/$(date +%Y%m%d-%H%M%S)"
+fi
 
 # The flash image the machine boots
 if [ -z "${FLASH:-}" ]; then
@@ -103,7 +128,7 @@ python3 "$HERE/drive_poweron.py" \
     --exmcu-frame "1:3:0x6a:10:0x0f=01+0x1c=02+0x68=02" \
     --exmcu-frame "16:1:0x5c:6:0x04=01+0x0c=34000000+0x10=34000000+0x14=10000000" \
     --exmcu-frame "9:6:5:11+2" --exmcu-frame "9:1:5:11.3+2" --exmcu-frame "9:3:4:11.6+2" \
-    --pid-file "$OUT/qemu.pid" --shot-dir "$OUT" \
+    --pid-file "$OUT/qemu.pid" --qmp-socket "$QMP_SOCK" --shot-dir "$OUT" \
     --settle "${HANDOVER:-12}" --vtime "$VTIME" ${INTERACTIVE[@]+"${INTERACTIVE[@]}"} \
     "${REL_ARGS[@]}" "${STATUS_ARGS[@]}" "$@" 2>&1 |
     if [ ${#INTERACTIVE[@]} -gt 0 ]; then tee "$OUT/run.txt"; else cat > "$OUT/run.txt"; fi

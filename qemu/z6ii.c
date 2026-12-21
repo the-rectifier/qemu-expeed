@@ -14,6 +14,7 @@
  */
 #include "qemu/osdep.h"
 #include "qemu/error-report.h"
+#include "qemu/units.h"
 #include "qapi/error.h"
 #include "qapi/util.h"
 #include "qapi/visitor.h"
@@ -190,6 +191,61 @@ static void z6ii_pause_at_schedule(const char *spec)
     g_strfreev(parts);
 }
 
+/*
+ * The two clusters each have their own physical address space (expeed6.mas, expeed6.sla),
+ * and QEMU's system memory is otherwise empty. QEMU's dump-guest-memory, pmemsave and
+ * "info mtree -f"'s system view read the system memory only: the "dump-cluster" property
+ * (qom-set /machine dump-cluster mas|sla|none) shows one cluster's address space there,
+ * so that a core dump holds that cluster's RAM at the addresses its own CPUs use.
+ * Default none: the system memory stays empty, as without this.
+ *
+ * Each view is two aliases, below and above 4 GiB, rather than one of the whole root: QEMU
+ * names a flat view after its root, and a container whose only child is an alias of all of
+ * another region takes that region's name ("expeed6.mas"), while tools look for "system".
+ */
+typedef struct {
+    MemoryRegion lo, hi;
+} Z6iiDumpView;
+static Z6iiDumpView *s_dump_view_mas, *s_dump_view_sla;
+
+static Z6iiDumpView *z6ii_dump_view_new(MemoryRegion *root, const char *name, int prio)
+{
+    Z6iiDumpView *v = g_new0(Z6iiDumpView, 1);
+    g_autofree char *lo = g_strdup_printf("%s.lo", name), *hi = g_strdup_printf("%s.hi", name);
+    memory_region_init_alias(&v->lo, NULL, lo, root, 0, 4 * GiB);
+    memory_region_init_alias(&v->hi, NULL, hi, root, 4 * GiB, UINT64_MAX - 4 * GiB + 1);
+    memory_region_set_enabled(&v->lo, false);
+    memory_region_set_enabled(&v->hi, false);
+    memory_region_add_subregion_overlap(get_system_memory(), 0, &v->lo, prio);
+    memory_region_add_subregion_overlap(get_system_memory(), 4 * GiB, &v->hi, prio);
+    return v;
+}
+
+static void z6ii_dump_view_enable(Z6iiDumpView *v, bool on)
+{
+    if (v) {
+        memory_region_set_enabled(&v->lo, on);
+        memory_region_set_enabled(&v->hi, on);
+    }
+}
+
+static void dump_cluster_prop_set(Object *obj, const char *value, Error **errp)
+{
+    bool mas = !strcmp(value, "mas"), sla = !strcmp(value, "sla");
+    if (!mas && !sla && strcmp(value, "none")) {
+        error_setg(errp, "dump-cluster: want mas, sla or none, not '%s'", value);
+        return;
+    }
+    if (sla && !s_dump_view_sla) {
+        error_setg(errp, "dump-cluster: no slave cluster (Z6II_SLAVE is not set)");
+        return;
+    }
+    memory_region_transaction_begin();
+    z6ii_dump_view_enable(s_dump_view_mas, mas);
+    z6ii_dump_view_enable(s_dump_view_sla, sla);
+    memory_region_transaction_commit();
+}
+
 static void z6ii_init(MachineState *machine)
 {
     qemu_timer_virtual_may_run = z6ii_virtual_timers_may_run;
@@ -265,6 +321,12 @@ static void z6ii_init(MachineState *machine)
     z6ii_build_slave(machine, el3);
 
     expeed6_lli_link_clusters(sysmem);
+
+    s_dump_view_mas = z6ii_dump_view_new(sysmem, "z6ii.dump-view.mas", 0);
+    if (s_slave_root) {
+        s_dump_view_sla = z6ii_dump_view_new(s_slave_root, "z6ii.dump-view.sla", 1);
+    }
+    object_property_add_str(OBJECT(machine), "dump-cluster", NULL, dump_cluster_prop_set);
 
     qemu_register_reset(z6ii_cpu_reset, s);
     expeed6_add_migration_blocker();

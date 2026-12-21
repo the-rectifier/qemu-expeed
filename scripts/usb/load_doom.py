@@ -11,7 +11,7 @@ AND/OR MAY VOID ITS WARRANTY. EXCLUSIVELY USE AT YOUR OWN RISK.
 Uploads the DOOM binary to high DRAM and then hooks a GIC software-generated
 interrupt (SGI) slot, which triggers the binary immediately.
 Designed to be compatible with the Nikon Z 6II firmware version v1.70.
-Run on the HOST (as the Docker container lacks USB passthrough).
+Needs USB access to the camera (root, or a udev rule for it).
 You may have to install some Python dependencies.
 
 Usage::

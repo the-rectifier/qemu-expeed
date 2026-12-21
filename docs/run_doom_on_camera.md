@@ -12,7 +12,7 @@ Steps:
    running unmodified Nikon firmware version 1.70.
    Other Nikon cameras neither other firmware versions are currently supported.
    **Do not try it on other models or versions.**
-3. Make sure you're inside the container
+3. Make sure you've run the setup and activated the venv
    (see [the quick start](index.md#quick-start)).
    Then, cross-compile DOOM by running
    ```sh
@@ -33,8 +33,7 @@ Steps:
    is probably trying to connect to the camera.
    **You must stop that other software,**
    **as otherwise it will probably interfere with this guide.**
-9. Exit the container
-   and run the script to load the DOOM binary onto the camera:
+9. Run the script to load the DOOM binary onto the camera:
    ```sh
    ./scripts/usb/load_doom.py --load-sgi out/doom_port/doom.bin
    ```

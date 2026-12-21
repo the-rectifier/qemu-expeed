@@ -1,2 +1,25 @@
+[project]
+name = "qemu-expeed"
+version = "0.0.0"
+description = "Tooling for the Nikon Expeed 6 (Z6II) QEMU machine"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy",
+    # reads the NEF the sensor model shows, compressed or not
+    "rawpy==0.27.1",
+    # scripts/usb/load_doom.py talks PTP to the camera
+    "pyusb",
+]
+
+[dependency-groups]
+dev = [
+    # QEMU's configure needs it, and some distributions' Python lacks it
+    "distlib",
+]
+
+[tool.uv]
+# the scripts are run in place, not installed as a package
+package = false
+
 [tool.black]
 line-length = 100

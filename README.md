@@ -67,27 +67,44 @@ Last updated 2026-11-08
 
 
 ## Quick start
-The following instructions assume you have a **Linux machine with Docker**.
-You'll need about 6 GB of free disk space.
+The following instructions assume you have a **Linux machine**.
+You'll need about 6 GB of free disk space (plus about 5 GB per memory dump, if you take any).
 We currently do not support other OSes.
 
 Steps:
-1. In a directory of your choice, clone the repository
-   and build and start the Docker container:
+1. Install the system packages.
+   On Arch Linux:
+   ```sh
+   sudo pacman -S --needed base-devel git curl python uv ninja pkgconf \
+       glib2 pixman gtk3 libxkbcommon libjpeg-turbo libpng dtc zlib \
+       arm-none-eabi-gcc arm-none-eabi-newlib gdb \
+       dosfstools mtools perl-image-exiftool clang graphviz
+   ```
+   On Ubuntu 24.04 / Debian:
+   ```sh
+   sudo apt install build-essential git curl python3 ninja-build pkg-config \
+       libglib2.0-dev libpixman-1-dev libgtk-3-dev libxkbcommon-dev libjpeg-turbo8-dev libpng-dev \
+       libfdt-dev zlib1g-dev \
+       gcc-arm-none-eabi libnewlib-arm-none-eabi gdb-multiarch \
+       dosfstools mtools libimage-exiftool-perl clang-format graphviz
+   ```
+   and install [uv](https://docs.astral.sh/uv/getting-started/installation/),
+   which manages the Python packages.
+
+2. In a directory of your choice, clone the repository and run the setup script.
+   It creates a Python venv in `.venv` with `uv sync`, fetches the firmware unpacker tables,
+   and downloads, patches and builds QEMU in `build/qemu-9.1.0` (this tends to take several minutes):
    ```sh
    git clone https://github.com/abaeyens/qemu-expeed.git
    cd qemu-expeed
    git submodule update --init --recursive
 
-   ./create_dot_env.sh
-   docker compose build
-   docker compose run --rm app bash
+   ./setup.sh
+   source .venv/bin/activate
    ```
-
-2. In the container, build the QEMU emulator (this tends to take several minutes):
-   ```sh
-   ./qemu/apply_and_build.sh
-   ```
+   Activate the venv in each new shell,
+   or instead prefix commands with `uv run` (e.g. `uv run ./scripts/emu/run_emulator.sh`).
+   After changing the sources in `qemu/`, rebuild with `./qemu/apply_and_build.sh`.
 
 3. To simulate the sensor, we need a raw picture (NEF).
    Arne provides one of his pictures (`canoe.NEF`), download it by running
@@ -101,6 +118,20 @@ and [Running the emulator](docs/run_emulator.rst).
 You may also want to read
 [DOOM in the emulator](docs/run_doom_in_emulator.rst)
 and [How to run DOOM on a real camera](docs/run_doom_on_camera.md).
+
+### Memory dumps
+While the emulator runs, you can snapshot it from another terminal:
+```sh
+./scripts/emu/run_emulator.sh dump
+```
+The two Expeeds each run their own T-Kernel in their own physical address space,
+so this writes one ELF core per Expeed, taken at the same instant:
+`out/run_emulator/dumps/<time>-mas.elf` (the master, which runs the camera's main firmware and most I/O)
+and `<time>-sla.elf` (the slave),
+each with that Expeed's RAM and the registers of every vCPU.
+It needs `fossil_dumper.py`
+(set `FOSSIL_DUMPER=<path>` if it is not at `~/dev/research/tools/fossil_dumper.py`).
+See [Running the emulator](docs/run_emulator.rst#memory-dumps) for details.
 
 ## Documentation
 You find the documentation served on

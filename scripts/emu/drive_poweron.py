@@ -25,7 +25,11 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 import exmcu_replies  # noqa: E402
 
-QEMU = os.environ.get("QEMU", "/opt/qemu-9.1.0/build/qemu-system-arm")
+QEMU = os.environ.get("QEMU", os.path.join(ROOT, "build", "qemu-9.1.0", "build", "qemu-system-arm"))
+_gdb_proc = None  # the timeline's gdb, while it runs
+
+# a gdb that knows ARM: Debian/Ubuntu call it gdb-multiarch, Arch and Fedora's plain gdb does
+GDB = os.environ.get("GDB") or shutil.which("gdb-multiarch") or "gdb"
 
 # the battery report (Ex MCU command 4)
 BATT_SUBTYPE, BATT_PLEN = 3, 0x70
@@ -169,6 +173,8 @@ def gdb_script(target, events):
                 "print('VTIME-END', flush=True)",
                 "while not os.path.exists(%r):" % arg,
                 "    time.sleep(0.2)",
+                # detach, never kill: gdb's exit with the target still attached could end QEMU
+                "gdb.execute('detach')",
             ]
     return "\n".join(lines) + "\n"
 
@@ -341,6 +347,11 @@ def main():
     )
     ap.add_argument("--pid-file", help="write QEMU's PID here while it runs (removed at the end)")
     ap.add_argument(
+        "--qmp-socket",
+        help="also open a QMP server on this unix socket, for outside tools while the machine runs "
+        "(e.g. run_emulator.sh dump); removed at the end",
+    )
+    ap.add_argument(
         "--shot-dir",
         default=".",
         help="with --interactive: where Enter in the terminal saves a screenshot of the panel, "
@@ -421,6 +432,13 @@ def main():
     cmd = [QEMU, "-M", "z6ii", "-display", "none", "-serial", "null"]
     cmd += ["-qmp", f"unix:{sock},server,nowait", "-gdb", f"unix:{gdb_target},server=on,wait=off"]
     cmd += ["-S", "-icount", f"shift={a.vtime},sleep=off"]
+    if a.qmp_socket:
+        if len(os.path.abspath(a.qmp_socket)) > 107:
+            sys.exit(f"--qmp-socket {a.qmp_socket}: a unix socket path is at most 107 bytes")
+        if os.path.exists(a.qmp_socket):
+            os.remove(a.qmp_socket)  # left by a run that was killed
+        cmd += ["-qmp", f"unix:{os.path.abspath(a.qmp_socket)},server=on,wait=off"]
+        atexit.register(lambda path=a.qmp_socket: os.path.exists(path) and os.remove(path))
     if a.interactive == "gtk":
         cmd += ["-display", "gtk"]  # overrides the -display none above
     elif a.interactive and a.interactive.startswith("vnc="):
@@ -463,6 +481,7 @@ def main():
         qmp(f, "qmp_capabilities")
         drive(p, gdb_target, events, tmpd, a.call_at + a.settle)
         if a.interactive:
+            release_gdb(f, tmpd)  # frees the gdbstub for outside tools (run_emulator.sh dump)
             qmp(f, "cont")  # the run is held at the end of the settle
             red, off = ("", "") if os.environ.get("NO_COLOR") else ("\033[1;91m", "\033[0m")
             print(
@@ -484,6 +503,18 @@ def main():
         p.kill()
         p.wait()
     return 0
+
+
+def release_gdb(f, tmpd, timeout=30):
+    """End the timeline's gdb session (it waits for vtime_done after VTIME-END): gdb detaches,
+    removing its breakpoints. QEMU resumes the machine on the detach; the QMP cont that follows
+    is then a no-op. Then remove the gdbstub itself: QEMU 9.1 cannot replace a stub that exists
+    ("duplicate yank instance"), so an outside tool can only open its own once this one is gone."""
+    open(os.path.join(tmpd, "vtime_done"), "w").close()
+    t0 = time.time()
+    while _gdb_proc is not None and _gdb_proc.poll() is None and time.time() - t0 < timeout:
+        time.sleep(0.1)
+    qmp(f, "human-monitor-command", **{"command-line": "gdbserver none"})
 
 
 def shots_on_enter(f, shot_dir):
@@ -515,8 +546,9 @@ def drive(qemu, gdb_target, events, tmpd, t_end, timeout=7200):
     script = os.path.join(tmpd, "vtime.py")
     open(script, "w").write(gdb_script(gdb_target, events))
     log = os.path.join(tmpd, "vtime_gdb.txt")
-    gp = subprocess.Popen(
-        ["gdb-multiarch", "-batch", "-x", script], stdout=open(log, "w"), stderr=subprocess.STDOUT
+    global _gdb_proc
+    gp = _gdb_proc = subprocess.Popen(
+        [GDB, "-batch", "-x", script], stdout=open(log, "w"), stderr=subprocess.STDOUT
     )
     atexit.register(gp.kill)
     t0 = time.time()

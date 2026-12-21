@@ -3,10 +3,10 @@
 # Prints nothing and exits 0 when they are well-formed; any warning fails the check.
 #
 # Usage: scripts/check_qemu_docs.sh [file...]   (default: qemu/*.h)
-# Env:   QEMU_SRC=<dir>   QEMU source tree holding scripts/kernel-doc (default /opt/qemu-9.1.0)
+# Env:   QEMU_SRC=<dir>   QEMU source tree holding scripts/kernel-doc (default build/qemu-9.1.0)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-KERNEL_DOC="${QEMU_SRC:-/opt/qemu-9.1.0}/scripts/kernel-doc"
+KERNEL_DOC="${QEMU_SRC:-$ROOT/build/qemu-9.1.0}/scripts/kernel-doc"
 
 if [ ! -x "$KERNEL_DOC" ]; then
   echo "error: no kernel-doc at $KERNEL_DOC; set QEMU_SRC to a QEMU source tree" >&2
